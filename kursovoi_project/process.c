@@ -3,6 +3,11 @@
 #include <math.h>
 #include <string.h>
 
+/**
+ * @brief Вычисляет показатель Q по кусочно-заданной формуле.
+ * @param x входное значение давления, бар
+ * @return значение Q
+ */
 double calc_q(double x)
 {
     if (x < 2.0)
@@ -13,21 +18,22 @@ double calc_q(double x)
         return (x - 5.0) * (x - 5.0) + 55.0;
 }
 
+/**
+ * @brief Проверяет превышение верхней контрольной границы.
+ * @param q рассчитанный показатель
+ * @param params параметры контроля
+ * @return STATE_OK или STATE_UCL_EXCEEDED
+ */
 ProcessState check_ucl(double q, ControlParams params)
 {
     return (q > params.ucl) ? STATE_UCL_EXCEEDED : STATE_OK;
 }
 
-int parse_line(const char* line, double* x)
-{
-    char extra;
-
-    if (sscanf(line, " %lf %c", x, &extra) != 1)
-        return 0;
-
-    return 1;
-}
-
+/**
+ * @brief Открывает файл или возвращает stdin, если имя равно "-".
+ * @param filename имя файла или "-"
+ * @return указатель на поток или NULL при ошибке
+ */
 FILE* open_input(const char* filename)
 {
     if (filename == NULL || strcmp(filename, "-") == 0)
@@ -36,45 +42,46 @@ FILE* open_input(const char* filename)
     return fopen(filename, "rt");
 }
 
-void process_file(FILE* fp, ControlParams params)
+/**
+ * @brief Обрабатывает входной поток в заданном режиме.
+ *
+ * В режиме MODE_FULL для каждого X вычисляется Q и проверяется UCL.
+ * В режиме MODE_RANGE_ONLY проверяется только принадлежность X диапазону.
+ *
+ * @param fp открытый поток (файл или stdin)
+ * @param params параметры контроля
+ * @param mode режим обработки
+ */
+void process_stream(FILE* fp, ControlParams params, ProcessMode mode)
 {
-    char line[256];
     double x, q;
     ProcessState state;
     int line_number = 0;
-    int c;
+    int rc;
 
-    printf("\n========== ОБРАБОТКА ФАЙЛА ==========\n\n");
+    if (mode == MODE_FULL)
+        printf("\n========== ОБРАБОТКА ФАЙЛА ==========\n\n");
+    else
+        printf("\n===== ПРОВЕРКА ДИАПАЗОНА X =====\n\n");
 
-    while (fgets(line, sizeof(line), fp) != NULL)
+    while ((rc = fscanf(fp, "%lf", &x)) == 1)
     {
         line_number++;
 
-        if (strchr(line, '\n') == NULL)
+        if (x < params.x_min || x > params.x_max)
         {
-            c = fgetc(fp);
-
-            if (c != EOF)
-            {
-                while (c != '\n' && c != EOF)
-                    c = fgetc(fp);
-
-                fprintf(stderr, "Ошибка в строке %d: слишком длинная запись.\n",
-                    line_number);
-                continue;
-            }
-        }
-
-        if (!parse_line(line, &x))
-        {
-            fprintf(stderr, "Ошибка в строке %d: некорректная запись.\n",
-                line_number);
+            if (mode == MODE_FULL)
+                printf("X = %.2f   |   Q = --     |   СОСТОЯНИЕ: ВНЕ ДИАПАЗОНА [%.1f...%.1f]\n\n",
+                    x, params.x_min, params.x_max);
+            else
+                printf("X = %.2f - НЕ ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
+                    x, params.x_min, params.x_max);
             continue;
         }
 
-        if (x < params.x_min || x > params.x_max)
+        if (mode == MODE_RANGE_ONLY)
         {
-            printf("X = %.2f   |   Q = --     |   Состояние: ВНЕ ДИАПАЗОНА [%.1f...%.1f]\n\n",
+            printf("X = %.2f - ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
                 x, params.x_min, params.x_max);
             continue;
         }
@@ -82,7 +89,7 @@ void process_file(FILE* fp, ControlParams params)
         q = calc_q(x);
         state = check_ucl(q, params);
 
-        printf("X = %.2f   |   Q = %.2f   |   Состояние: ", x, q);
+        printf("X = %.2f   |   Q = %.2f   |   СОСТОЯНИЕ: ", x, q);
 
         if (state == STATE_OK)
             printf("НОРМАЛЬНЫЙ Q\n\n");
@@ -90,63 +97,23 @@ void process_file(FILE* fp, ControlParams params)
             printf("ПРЕВЫШЕНО ЗНАЧЕНИЕ Q\n\n");
     }
 
-    if (ferror(fp))
-        fprintf(stderr, "\nОшибка чтения файла.\n");
-
-    if (line_number == 0)
-        printf("Файл пустой.\n");
-
-    printf("\nОбработка файла завершена.\n");
-}
-
-void check_file_range(FILE* fp, ControlParams params)
-{
-    char line[256];
-    double x;
-    int line_number = 0;
-    int c;
-
-    printf("\n===== ПРОВЕРКА ДИАПАЗОНА X =====\n\n");
-
-    while (fgets(line, sizeof(line), fp) != NULL)
+    if (rc == 0)
     {
-        line_number++;
-
-        if (strchr(line, '\n') == NULL)
-        {
-            c = fgetc(fp);
-
-            if (c != EOF)
-            {
-                while (c != '\n' && c != EOF)
-                    c = fgetc(fp);
-
-                fprintf(stderr, "Ошибка в строке %d: слишком длинная запись.\n",
-                    line_number);
-                continue;
-            }
-        }
-
-        if (!parse_line(line, &x))
-        {
-            fprintf(stderr, "Ошибка в строке %d: некорректная запись.\n",
-                line_number);
-            continue;
-        }
-
-        if (x >= params.x_min && x <= params.x_max)
-            printf("X = %.2f - входит в диапазон [%.1f...%.1f].\n",
-                x, params.x_min, params.x_max);
-        else
-            printf("X = %.2f - НЕ входит в диапазон [%.1f...%.1f].\n",
-                x, params.x_min, params.x_max);
+        fprintf(stderr, "ОШИБКА В СТРОКЕ %d: НЕКОРРЕКТНАЯ ЗАПИСЬ.\n",
+            line_number + 1);
+        /* пропускаем остаток некорректной строки */
+        while ((rc = fgetc(fp)) != '\n' && rc != EOF)
+            ;
     }
 
     if (ferror(fp))
-        fprintf(stderr, "\nОшибка чтения файла.\n");
+        fprintf(stderr, "\nОШИБКА ЧТЕНИЯ ФАЙЛА.\n");
 
     if (line_number == 0)
-        printf("Файл пустой.\n");
+        printf("ФАЙЛ ПУСТОЙ.\n");
 
-    printf("\nПроверка завершена.\n");
+    if (mode == MODE_FULL)
+        printf("\nОБРАБОТКА ФАЙЛА ЗАВЕРШЕНА.\n");
+    else
+        printf("\nПРОВЕРКА ЗАВЕРШЕНА.\n");
 }

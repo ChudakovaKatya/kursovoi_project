@@ -3,7 +3,28 @@
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+
+/**
+ * @brief Читает одно число double из стандартного ввода.
+ * @param prompt приглашение для ввода
+ * @param out выходной параметр — считанное значение
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int read_double(const char* prompt, double* out)
+{
+    int rc;
+    int c;
+
+    printf("%s", prompt);
+
+    rc = scanf("%lf", out);
+
+    /* очищаем буфер до конца строки */
+    while ((c = getchar()) != '\n' && c != EOF)
+        ;
+
+    return (rc == 1) ? 1 : 0;
+}
 
 /**
  * @brief Настраивает параметры контроля по вводу пользователя.
@@ -11,32 +32,22 @@
  */
 static void configure_params(ControlParams* params)
 {
-    char input[100];
-    double ucl, x_min, x_max;
+    double value;
 
     printf("\n--- НАСТРОЙКА ПАРАМЕТРОВ ---\n");
 
-    printf("Введите UCL (текущее %.2f): ", params->ucl);
-    if (fgets(input, sizeof(input), stdin) == NULL)
-        return;
-    if (sscanf(input, " %lf", &ucl) == 1 && ucl > 0.0)
-        params->ucl = ucl;
+    if (read_double("Введите UCL: ", &value) && value > 0.0)
+        params->ucl = value;
     else
         fprintf(stderr, "Некорректный UCL, оставлено прежнее значение.\n");
 
-    printf("Введите x_min (текущее %.2f): ", params->x_min);
-    if (fgets(input, sizeof(input), stdin) == NULL)
-        return;
-    if (sscanf(input, " %lf", &x_min) == 1)
-        params->x_min = x_min;
+    if (read_double("Введите x_min: ", &value))
+        params->x_min = value;
     else
         fprintf(stderr, "Некорректный x_min, оставлено прежнее значение.\n");
 
-    printf("Введите x_max (текущее %.2f): ", params->x_max);
-    if (fgets(input, sizeof(input), stdin) == NULL)
-        return;
-    if (sscanf(input, " %lf", &x_max) == 1 && x_max > params->x_min)
-        params->x_max = x_max;
+    if (read_double("Введите x_max: ", &value) && value > params->x_min)
+        params->x_max = value;
     else
         fprintf(stderr, "Некорректный x_max, оставлено прежнее значение.\n");
 
@@ -46,7 +57,7 @@ static void configure_params(ControlParams* params)
 
 int main(int argc, char* argv[])
 {
-    setlocale(LC_CTYPE, "RUS");
+    setlocale(LC_ALL, "");
     setlocale(LC_NUMERIC, "C");
 
     ControlParams params;
@@ -55,9 +66,8 @@ int main(int argc, char* argv[])
     params.x_max = 8.0;
 
     const char* filename;
-    char input[100];
-    char extra;
     int choice;
+    int rc;
 
     if (argc > 1)
         filename = argv[1];
@@ -80,13 +90,13 @@ int main(int argc, char* argv[])
         printf("====================================================\n");
         printf("Выберите пункт меню: ");
 
-        if (fgets(input, sizeof(input), stdin) == NULL)
-        {
-            fprintf(stderr, "Ошибка чтения команды.\n");
-            break;
-        }
+        rc = scanf("%d", &choice);
 
-        if (sscanf(input, " %d %c", &choice, &extra) != 1)
+        /* очищаем буфер до конца строки */
+        while (getchar() != '\n' && !feof(stdin))
+            ;
+
+        if (rc != 1)
         {
             fprintf(stderr, "Ошибка: введите номер пункта меню.\n");
             continue;
@@ -104,7 +114,7 @@ int main(int argc, char* argv[])
                 break;
             }
 
-            process_file(fp, params);
+            process_stream(fp, params, MODE_FULL);
 
             if (fp != stdin)
                 fclose(fp);
@@ -130,7 +140,7 @@ int main(int argc, char* argv[])
                 break;
             }
 
-            check_file_range(fp, params);
+            process_stream(fp, params, MODE_RANGE_ONLY);
 
             if (fp != stdin)
                 fclose(fp);

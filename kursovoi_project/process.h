@@ -7,7 +7,6 @@
  * @brief Параметры контроля.
  *
  * Хранит верхнюю контрольную границу и допустимый диапазон X.
- * Передаётся в функции по значению.
  */
 typedef struct {
     double ucl;    /**< верхняя контрольная граница */
@@ -25,6 +24,14 @@ typedef enum {
 } ProcessState;
 
 /**
+ * @brief Режим обработки потока.
+ */
+typedef enum {
+    MODE_FULL = 0,         /**< полная обработка: X -> Q -> контроль */
+    MODE_RANGE_ONLY        /**< только проверка диапазона X */
+} ProcessMode;
+
+/**
  * @brief Вычисляет показатель Q по кусочно-заданной формуле.
  * @param x входное значение давления, бар
  * @return значение Q
@@ -40,26 +47,12 @@ double calc_q(double x);
 ProcessState check_ucl(double q, ControlParams params);
 
 /**
- * @brief Разбирает одну строку файла.
- * @param line строка для разбора
- * @param x выходной параметр — считанное значение X
- * @return 1 при успехе, 0 при ошибке
- */
-int parse_line(const char* line, double* x);
-
-/**
- * @brief Обрабатывает входной поток: читает X, вычисляет Q, выводит состояние.
+ * @brief Обрабатывает входной поток в заданном режиме.
  * @param fp открытый поток (файл или stdin)
  * @param params параметры контроля
+ * @param mode режим обработки (MODE_FULL или MODE_RANGE_ONLY)
  */
-void process_file(FILE* fp, ControlParams params);
-
-/**
- * @brief Проверяет диапазон значений X из потока.
- * @param fp открытый поток (файл или stdin)
- * @param params параметры контроля
- */
-void check_file_range(FILE* fp, ControlParams params);
+void process_stream(FILE* fp, ControlParams params, ProcessMode mode);
 
 /**
  * @brief Открывает файл или возвращает stdin, если имя равно "-".
