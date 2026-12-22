@@ -2,6 +2,7 @@
 #define PROCESS_H
 
 #include <stdio.h>
+#include "stats.h"
 
 /**
  * @brief ѕараметры контрол€.
@@ -24,14 +25,6 @@ typedef enum {
 } ProcessState;
 
 /**
- * @brief –ежим обработки потока.
- */
-typedef enum {
-    MODE_FULL = 0,         /**< полна€ обработка: X -> Q -> контроль */
-    MODE_RANGE_ONLY        /**< только проверка диапазона X */
-} ProcessMode;
-
-/**
  * @brief ¬ычисл€ет показатель Q по кусочно-заданной формуле.
  * @param x входное значение давлени€, бар
  * @return значение Q
@@ -39,20 +32,25 @@ typedef enum {
 double calc_q(double x);
 
 /**
- * @brief ѕровер€ет превышение верхней контрольной границы.
- * @param q рассчитанный показатель
+ * @brief  лассифицирует состо€ние измерени€.
+ *
+ * ¬озвращает STATE_OUT_OF_RANGE, если X вне [x_min; x_max],
+ * иначе сравнивает Q с UCL.
+ *
+ * @param x входное значение давлени€
+ * @param q рассчитанный показатель Q
  * @param params параметры контрол€
- * @return STATE_OK или STATE_UCL_EXCEEDED
+ * @return одно из состо€ний ProcessState
  */
-ProcessState check_ucl(double q, ControlParams params);
+ProcessState classify_state(double x, double q, ControlParams params);
 
 /**
- * @brief ќбрабатывает входной поток в заданном режиме.
- * @param fp открытый поток (файл или stdin)
- * @param params параметры контрол€
- * @param mode режим обработки (MODE_FULL или MODE_RANGE_ONLY)
+ * @brief ѕровер€ет превышение верхней контрольной границы.
+ * @param q рассчитанный показатель
+ * @param ucl верхн€€ контрольна€ граница
+ * @return 1 Ч превышено, 0 Ч нет
  */
-void process_stream(FILE* fp, ControlParams params, ProcessMode mode);
+int check_ucl(double q, double ucl);
 
 /**
  * @brief ќткрывает файл или возвращает stdin, если им€ равно "-".
@@ -60,5 +58,20 @@ void process_stream(FILE* fp, ControlParams params, ProcessMode mode);
  * @return указатель на поток или NULL при ошибке
  */
 FILE* open_input(const char* filename);
+
+/**
+ * @brief ѕолна€ обработка потока: X -> Q -> контроль + накопление Q.
+ * @param fp открытый поток
+ * @param params параметры контрол€
+ * @param acc накопитель Q (может быть NULL)
+ */
+void process_full(FILE* fp, ControlParams params, StatsAccumulator* acc);
+
+/**
+ * @brief ѕроверка диапазона X без расчЄта Q.
+ * @param fp открытый поток
+ * @param params параметры контрол€
+ */
+void check_range(FILE* fp, ControlParams params);
 
 #endif /* PROCESS_H */

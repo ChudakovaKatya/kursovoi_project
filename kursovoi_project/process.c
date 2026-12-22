@@ -19,14 +19,34 @@ double calc_q(double x)
 }
 
 /**
+ * @brief Классифицирует состояние одного измерения.
+ *
+ * Если X вне допустимого диапазона [x_min; x_max], возвращает
+ * STATE_OUT_OF_RANGE. Иначе сравнивает Q с UCL и возвращает
+ * STATE_UCL_EXCEEDED или STATE_OK.
+ *
+ * @param x входное значение давления
+ * @param q рассчитанный показатель Q
+ * @param params параметры контроля
+ * @return одно из состояний ProcessState
+ */
+ProcessState classify_state(double x, double q, ControlParams params)
+{
+    if (x < params.x_min || x > params.x_max)
+        return STATE_OUT_OF_RANGE;
+
+    return (q > params.ucl) ? STATE_UCL_EXCEEDED : STATE_OK;
+}
+
+/**
  * @brief Проверяет превышение верхней контрольной границы.
  * @param q рассчитанный показатель
- * @param params параметры контроля
- * @return STATE_OK или STATE_UCL_EXCEEDED
+ * @param ucl верхняя контрольная граница
+ * @return 1 — превышено, 0 — нет
  */
-ProcessState check_ucl(double q, ControlParams params)
+int check_ucl(double q, double ucl)
 {
-    return (q > params.ucl) ? STATE_UCL_EXCEEDED : STATE_OK;
+    return (q > ucl) ? 1 : 0;
 }
 
 /**
@@ -43,26 +63,27 @@ FILE* open_input(const char* filename)
 }
 
 /**
- * @brief Обрабатывает входной поток в заданном режиме.
+ * @brief Полная обработка входного потока.
  *
- * В режиме MODE_FULL для каждого X вычисляется Q и проверяется UCL.
- * В режиме MODE_RANGE_ONLY проверяется только принадлежность X диапазону.
+ * Для каждого значения X:
+ *  - проверяется принадлежность диапазону [x_min; x_max];
+ *  - если X в диапазоне, вычисляется Q;
+ *  - определяется состояние через classify_state();
+ *  - результат выводится в stdout;
+ *  - вычисленное Q добавляется в накопитель acc (если acc != NULL).
  *
  * @param fp открытый поток (файл или stdin)
  * @param params параметры контроля
- * @param mode режим обработки
+ * @param acc накопитель Q для статистики (может быть NULL)
  */
-void process_stream(FILE* fp, ControlParams params, ProcessMode mode)
+void process_full(FILE* fp, ControlParams params, StatsAccumulator* acc)
 {
     double x, q;
     ProcessState state;
     int line_number = 0;
     int rc;
 
-    if (mode == MODE_FULL)
-        printf("\n========== ОБРАБОТКА ФАЙЛА ==========\n\n");
-    else
-        printf("\n===== ПРОВЕРКА ДИАПАЗОНА X =====\n\n");
+    printf("\n========== ОБРАБОТКА ФАЙЛА ==========\n\n");
 
     while ((rc = fscanf(fp, "%lf", &x)) == 1)
     {
@@ -70,31 +91,26 @@ void process_stream(FILE* fp, ControlParams params, ProcessMode mode)
 
         if (x < params.x_min || x > params.x_max)
         {
-            if (mode == MODE_FULL)
-                printf("X = %.2f   |   Q = --     |   СОСТОЯНИЕ: ВНЕ ДИАПАЗОНА [%.1f...%.1f]\n\n",
-                    x, params.x_min, params.x_max);
-            else
-                printf("X = %.2f - НЕ ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
-                    x, params.x_min, params.x_max);
-            continue;
-        }
-
-        if (mode == MODE_RANGE_ONLY)
-        {
-            printf("X = %.2f - ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
+            printf("X = %.2f   |   Q = --     |   СОСТОЯНИЕ: ВНЕ ДИАПАЗОНА [%.1f...%.1f]\n\n",
                 x, params.x_min, params.x_max);
             continue;
         }
 
         q = calc_q(x);
-        state = check_ucl(q, params);
+        state = classify_state(x, q, params);
 
         printf("X = %.2f   |   Q = %.2f   |   СОСТОЯНИЕ: ", x, q);
 
         if (state == STATE_OK)
             printf("НОРМАЛЬНЫЙ Q\n\n");
-        else
+        else if (state == STATE_UCL_EXCEEDED)
             printf("ПРЕВЫШЕНО ЗНАЧЕНИЕ Q\n\n");
+        else
+            printf("ВНЕ ДИАПАЗОНА [%.1f...%.1f]\n\n",
+                params.x_min, params.x_max);
+
+        if (acc != NULL)
+            stats_add(acc, q);
     }
 
     if (rc == 0)
@@ -112,8 +128,50 @@ void process_stream(FILE* fp, ControlParams params, ProcessMode mode)
     if (line_number == 0)
         printf("ФАЙЛ ПУСТОЙ.\n");
 
-    if (mode == MODE_FULL)
-        printf("\nОБРАБОТКА ФАЙЛА ЗАВЕРШЕНА.\n");
-    else
-        printf("\nПРОВЕРКА ЗАВЕРШЕНА.\n");
+    printf("\nОБРАБОТКА ФАЙЛА ЗАВЕРШЕНА.\n");
+}
+
+/**
+ * @brief Проверяет только принадлежность X допустимому диапазону.
+ *
+ * Q не вычисляется, накопление статистики не выполняется.
+ *
+ * @param fp открытый поток (файл или stdin)
+ * @param params параметры контроля
+ */
+void check_range(FILE* fp, ControlParams params)
+{
+    double x;
+    int line_number = 0;
+    int rc;
+
+    printf("\n===== ПРОВЕРКА ДИАПАЗОНА X =====\n\n");
+
+    while ((rc = fscanf(fp, "%lf", &x)) == 1)
+    {
+        line_number++;
+
+        if (x < params.x_min || x > params.x_max)
+            printf("X = %.2f - НЕ ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
+                x, params.x_min, params.x_max);
+        else
+            printf("X = %.2f - ВХОДИТ В ДИАПАЗОН [%.1f...%.1f].\n",
+                x, params.x_min, params.x_max);
+    }
+
+    if (rc == 0)
+    {
+        fprintf(stderr, "ОШИБКА В СТРОКЕ %d: НЕКОРРЕКТНАЯ ЗАПИСЬ.\n",
+            line_number + 1);
+        while ((rc = fgetc(fp)) != '\n' && rc != EOF)
+            ;
+    }
+
+    if (ferror(fp))
+        fprintf(stderr, "\nОШИБКА ЧТЕНИЯ ФАЙЛА.\n");
+
+    if (line_number == 0)
+        printf("ФАЙЛ ПУСТОЙ.\n");
+
+    printf("\nПРОВЕРКА ЗАВЕРШЕНА.\n");
 }
