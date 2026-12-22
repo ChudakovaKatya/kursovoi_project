@@ -117,7 +117,6 @@ void process_full(FILE* fp, ControlParams params, StatsAccumulator* acc)
     {
         fprintf(stderr, "ОШИБКА В СТРОКЕ %d: НЕКОРРЕКТНАЯ ЗАПИСЬ.\n",
             line_number + 1);
-        /* пропускаем остаток некорректной строки */
         while ((rc = fgetc(fp)) != '\n' && rc != EOF)
             ;
     }

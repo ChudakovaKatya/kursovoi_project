@@ -38,12 +38,12 @@ static int read_double(const char* prompt, double* out)
 static void configure_params(ControlParams* params)
 {
     double value;
-    double new_min = params->x_min;
+    double new_min = (*params).x_min;
 
     printf("\n--- НАСТРОЙКА ПАРАМЕТРОВ ---\n");
 
     if (read_double("Введите UCL: ", &value) && value > 0.0)
-        params->ucl = value;
+        (*params).ucl = value;
     else
         fprintf(stderr, "Некорректный UCL, оставлено прежнее значение.\n");
 
@@ -54,8 +54,8 @@ static void configure_params(ControlParams* params)
 
     if (read_double("Введите x_max: ", &value) && value > new_min)
     {
-        params->x_min = new_min;
-        params->x_max = value;
+        (*params).x_min = new_min;
+        (*params).x_max = value;
     }
     else
     {
@@ -63,7 +63,7 @@ static void configure_params(ControlParams* params)
     }
 
     printf("Параметры обновлены: UCL = %.2f, диапазон X = [%.1f; %.1f]\n",
-        params->ucl, params->x_min, params->x_max);
+        (*params).ucl, (*params).x_min, (*params).x_max);
 }
 
 int main(int argc, char* argv[])
